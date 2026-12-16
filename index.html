@@ -2008,7 +2008,7 @@
       toast.classList.remove('compound');
       document.getElementById('dt-icon').textContent = '✦';
       document.getElementById('dt-new-lbl').textContent = t('newElementDiscovery');
-      document.getElementById('toast-formula').textContent = symbol;
+      document.getElementById('toast-formula').textContent = SYMBOL_BY_UPPER[symbol] || symbol;
       document.getElementById('toast-name').textContent = getElementName(el);
       document.getElementById('toast-rarity').textContent = '';
       document.getElementById('toast-rarity').style.color = '';
@@ -2464,8 +2464,9 @@
         pb.style.display = arMode === 'markerless' ? 'block' : 'none';
         pb.textContent = currentLang === 'id' ? '📍 Tempatkan di permukaan' : '📍 Place on surface';
       }
-      if (isNewElement) showElementDiscoveryToast(el, symbol);
-      else showDetectToast(t('toastElementDetected'), symbol + ' — ' + getElementName(el));
+      const dispSym = SYMBOL_BY_UPPER[symbol] || symbol;
+      if (isNewElement) showElementDiscoveryToast(el, dispSym);
+      else showDetectToast(t('toastElementDetected'), dispSym + ' — ' + getElementName(el));
 
       if (arMode === 'markerless') {
         if (arModel) arModel.innerHTML = '';
@@ -2504,10 +2505,11 @@
       lockedElement = currentSymbol;
       fusionActive  = true;
       document.getElementById('fusion-bar').style.display = 'flex';
-      document.getElementById('fusion-locked-text').textContent = lockedElement + t('lockedText');
+      const lockedDisp = SYMBOL_BY_UPPER[lockedElement] || lockedElement;
+      document.getElementById('fusion-locked-text').textContent = lockedDisp + t('lockedText');
       document.getElementById('lock-btn').style.display = 'none';
       document.getElementById('status').className = 'locked';
-      document.getElementById('status').textContent = '🔒 ' + lockedElement + t('lockedText') + ' — ' + t('scanSecond');
+      document.getElementById('status').textContent = '🔒 ' + lockedDisp + t('lockedText') + ' — ' + t('scanSecond');
     }
 
     function cancelFusion() {
@@ -2837,7 +2839,7 @@
         row.className = 'dl-element-item';
         const countSuffix = count === 1 ? t('scansSingle') : t('scansMulti');
         row.innerHTML =
-          '<span class="dl-element-symbol">' + sym + '</span>' +
+          '<span class="dl-element-symbol">' + (SYMBOL_BY_UPPER[sym] || sym) + '</span>' +
           '<span class="dl-element-name">' + getElementName(el) + '</span>' +
           '<span class="dl-element-history">' + count + countSuffix + '<br>' + formatLastScanned(sym) + '</span>';
         row.onclick = () => openDiscoveryDetail(sym);
@@ -2894,7 +2896,7 @@
         const row = document.createElement('div');
         row.className = 'stats-row';
         const color = (ELEMENTS[sym] && ELEMENTS[sym].color) || '#00FF88';
-        row.innerHTML = '<span class="stats-sym">' + sym + '</span><div class="stats-track"><div class="stats-fill" style="width:' + Math.round((count / maxV) * 100) + '%;background:' + color + '"></div></div><span class="stats-count">' + count + 'x</span>';
+        row.innerHTML = '<span class="stats-sym">' + (SYMBOL_BY_UPPER[sym] || sym) + '</span><div class="stats-track"><div class="stats-fill" style="width:' + Math.round((count / maxV) * 100) + '%;background:' + color + '"></div></div><span class="stats-count">' + count + 'x</span>';
         chart.appendChild(row);
       });
     }
