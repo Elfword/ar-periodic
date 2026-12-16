@@ -435,7 +435,7 @@
       opacity: (mode === 'Z' || mode === 'A') ? 0.18 : 1.0
     });
 
-    const ringBaseOpacity = mode === 'shells' ? 0.72 : ((mode === 'Z' || mode === 'A') ? 0.10 : 0.34);
+    const ringBaseOpacity = mode === 'shells' ? 0.85 : ((mode === 'Z' || mode === 'A') ? 0.14 : 0.62);
     const animators = [];
 
     shells.forEach((count, sIdx) => {
@@ -447,11 +447,14 @@
       planeGroup.rotation.x = (sIdx % 2 === 0 ? 1 : -1) * (0.28 + sIdx * 0.11);
       planeGroup.rotation.y = sIdx * 0.45;
 
-      const ringGeo = new THREE.TorusGeometry(orbitR, isValence && mode === 'shells' ? 0.014 : 0.008, 8, 64);
+      const ringThickness = isValence
+        ? (mode === 'shells' ? 0.018 : 0.014)
+        : (mode === 'shells' ? 0.014 : 0.011);
+      const ringGeo = new THREE.TorusGeometry(orbitR, ringThickness, 8, 64);
       const ringMat = new THREE.MeshBasicMaterial({
         color: isValence ? 0xFBBF24 : 0x38BDF8,
         transparent: true,
-        opacity: isValence && mode === 'shells' ? 0.92 : ringBaseOpacity
+        opacity: isValence ? (mode === 'shells' ? 0.95 : (mode === 'all' ? 0.78 : ringBaseOpacity)) : ringBaseOpacity
       });
       planeGroup.add(new THREE.Mesh(ringGeo, ringMat));
 
@@ -542,8 +545,41 @@
     ));
     floatingPlaques.push({ holder: aPlaque.holder, edgeMat: aPlaque.edgeMat, baseY: aPos[1], phase: 2.1, active: aHighlighted });
 
-    // 3D Electron Shells Plaque - Top Right (shown in Shells mode)
-    if (mode === 'shells') {
+    // 3D Electron Shells Plaque - Top Right (visible in Utuh & Shells, dimmed in Z/A)
+    const sHighlighted = (mode === 'shells');
+    const sDimmed = (mode === 'Z' || mode === 'A');
+    const sPlaque = create3DDataPlaque(THREE, {
+      title: at('plaqueSTitle'),
+      value: at('plaqueSVal', { s: shells.length }),
+      sub: shells.join(' · '),
+      accentCss: '#FBBF24',
+      headerCss: '#FDE68A',
+      accentHex: 0xF59E0B,
+      tintRgba: 'rgba(245,158,11,0.28)',
+      highlighted: sHighlighted,
+      dimmed: sDimmed,
+      width: 0.72
+    });
+    const sPos = [0.56, 0.78, 0.24];
+    sPlaque.holder.position.set(sPos[0], sPos[1], sPos[2]);
+    sPlaque.holder.rotation.set(0.05, -0.22, 0);
+    if (sHighlighted) sPlaque.holder.scale.setScalar(1.10);
+    labelsGroup.add(sPlaque.holder);
+    labelsGroup.add(create3DLeaderCallout(
+      THREE,
+      [sPos[0] - 0.14, sPos[1] - 0.16, sPos[2] - 0.02],
+      [0.44, 0.44, 0.12],
+      [0.48, 0.24, 0.0],
+      0xFBBF24,
+      sDimmed
+    ));
+    floatingPlaques.push({
+      holder: sPlaque.holder,
+      edgeMat: sPlaque.edgeMat,
+      baseY: sPos[1],
+      phase: 4.2,
+      active: sHighlighted
+    });
       const sPlaque = create3DDataPlaque(THREE, {
         title: at('plaqueSTitle'),
         value: at('plaqueSVal', { s: shells.length }),
@@ -1863,3 +1899,363 @@ async function exportThesisTestReport(manualPhoneLabel) {
 
 window.collectPhoneSpecs = collectPhoneSpecs;
 window.exportThesisTestReport = exportThesisTestReport;
+
+/* ============================================================================
+   MindAR Thesis Telemetry Collector (Device Specs + FPS + Camera + OCR)
+   Paste below the closing })(); of atom3d.js
+   ============================================================================ */
+(function () {
+  'use strict';
+
+  const perf = {
+    fpsSamples: [],
+    currentFps: 0,
+    worstSpikeMs: 0,
+    longFramesOver50ms: 0,
+    totalFrames: 0,
+    lastCamera: { active: 'not opened yet', focusModes: 'unknown' },
+    hudVisible: localStorage.getItem('mindarPerfHud') === '1'
+  };
+
+  function isId() {
+    return typeof currentLang === 'string' && currentLang === 'id';
+  }
+
+  // 1. Background FPS & Lag Monitor + Optional On-Screen Badge
+  let hudEl = null;
+  function ensureHud() {
+    if (!hudEl) {
+      hudEl = document.createElement('div');
+      hudEl.id = 'mindar-perf-hud';
+      hudEl.style.cssText =
+        'position:fixed;top:calc(var(--safe-t,0px) + 6px);left:6px;z-index:99999;' +
+        'background:rgba(8,17,32,0.86);color:#4ADE80;font:700 11px/1.35 ui-monospace,monospace;' +
+        'padding:5px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);' +
+        'pointer-events:none;display:none;';
+      document.body.appendChild(hudEl);
+    }
+    hudEl.style.display = perf.hudVisible ? 'block' : 'none';
+  }
+
+  function startPerfLoop() {
+    ensureHud();
+    let frames = 0;
+    let lastTick = performance.now();
+    let lastFrame = lastTick;
+    let windowMaxMs = 0;
+
+    function step(now) {
+      const dt = now - lastFrame;
+      lastFrame = now;
+      // Ignore tab-switch pauses over 1000 ms
+      if (dt < 1000) {
+        perf.totalFrames++;
+        if (dt > windowMaxMs) windowMaxMs = dt;
+        if (dt > perf.worstSpikeMs) perf.worstSpikeMs = dt;
+        if (dt > 50) perf.longFramesOver50ms++;
+      }
+      frames++;
+
+      if (now - lastTick >= 500) {
+        const fps = Math.round((frames * 1000) / (now - lastTick));
+        perf.currentFps = fps;
+        if (fps > 0 && fps <= 240) {
+          perf.fpsSamples.push(fps);
+          if (perf.fpsSamples.length > 600) perf.fpsSamples.shift();
+        }
+
+        // Cache active camera settings whenever scanner video is running
+        const vid = document.getElementById('camera-feed');
+        if (vid && vid.srcObject) {
+          const track = vid.srcObject.getVideoTracks && vid.srcObject.getVideoTracks()[0];
+          if (track) {
+            const s = track.getSettings ? track.getSettings() : {};
+            perf.lastCamera.active =
+              (s.width || vid.videoWidth || '?') + 'x' + (s.height || vid.videoHeight || '?') +
+              (s.frameRate ? ' @ ' + Math.round(s.frameRate) + 'fps' : '');
+            if (track.getCapabilities) {
+              try {
+                const cap = track.getCapabilities();
+                if (cap && cap.focusMode) perf.lastCamera.focusModes = cap.focusMode.join(', ');
+              } catch (e) {}
+            }
+          }
+        }
+
+        if (perf.hudVisible && hudEl) {
+          let ocrText = 'OCR: idle';
+          if (window.OCR_METRICS && Array.isArray(window.OCR_METRICS.raw)) {
+            for (let i = window.OCR_METRICS.raw.length - 1; i >= 0; i--) {
+              const r = window.OCR_METRICS.raw[i];
+              if (r.phase === 'cycle' && !r.gated && r.ocrMs !== undefined) {
+                ocrText = 'OCR: ' + r.ocrMs + 'ms (' + r.conf + '%)';
+                break;
+              }
+            }
+          }
+          hudEl.style.color = fps >= 45 ? '#4ADE80' : (fps >= 25 ? '#FBBF24' : '#F87171');
+          hudEl.textContent = fps + ' FPS | max ' + Math.round(windowMaxMs) + 'ms | ' + ocrText;
+        }
+
+        frames = 0;
+        windowMaxMs = 0;
+        lastTick = now;
+      }
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  // 2. Collect Device Specs + FPS Summary + OCR Metrics
+  async function collectDeviceAndPerfReport(manualLabel, lightingCond) {
+    const specs = {
+      timestamp: new Date().toISOString(),
+      manualPhoneLabel: manualLabel || '',
+      lightingCondition: lightingCond || 'unspecified',
+      deviceModel: 'unknown (browser masked)',
+      platform: navigator.platform || 'unknown',
+      osVersion: 'unknown',
+      browser: navigator.userAgent,
+      cpuCores: navigator.hardwareConcurrency || 'unknown',
+      approxRamGB: navigator.deviceMemory || 'unsupported',
+      screenCss: window.screen.width + 'x' + window.screen.height,
+      viewportCss: window.innerWidth + 'x' + window.innerHeight,
+      pixelRatio: window.devicePixelRatio || 1,
+      gpuVendor: 'unknown',
+      gpuRenderer: 'unknown',
+      cameraStream: perf.lastCamera.active,
+      cameraFocusModes: perf.lastCamera.focusModes,
+      network: 'unsupported',
+      webxrArSupported: (typeof arSupported !== 'undefined') ? arSupported : 'unknown',
+      activeArMode: (typeof arMode !== 'undefined') ? arMode : 'unknown'
+    };
+
+    if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
+      try {
+        const ua = await navigator.userAgentData.getHighEntropyValues([
+          'model', 'platform', 'platformVersion', 'fullVersionList'
+        ]);
+        if (ua.model) specs.deviceModel = ua.model;
+        if (ua.platform) specs.platform = ua.platform;
+        if (ua.platformVersion) specs.osVersion = ua.platformVersion;
+        if (Array.isArray(ua.fullVersionList) && ua.fullVersionList.length) {
+          specs.browser = ua.fullVersionList.map(b => b.brand + ' ' + b.version).join(' | ');
+        }
+      } catch (e) {}
+    }
+
+    try {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+      if (gl) {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        if (dbg) {
+          specs.gpuVendor = gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || 'masked';
+          specs.gpuRenderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || 'masked';
+        }
+      }
+    } catch (e) {}
+
+    if (navigator.connection) {
+      specs.network = (navigator.connection.effectiveType || '?') +
+        (navigator.connection.downlink ? ' (' + navigator.connection.downlink + ' Mbps, ' + navigator.connection.rtt + 'ms RTT)' : '');
+    }
+
+    const avgFps = perf.fpsSamples.length
+      ? Math.round(perf.fpsSamples.reduce((a, b) => a + b, 0) / perf.fpsSamples.length)
+      : perf.currentFps;
+    const minFps = perf.fpsSamples.length ? Math.min.apply(null, perf.fpsSamples) : perf.currentFps;
+
+    const performanceStats = {
+      currentFps: perf.currentFps,
+      avgFps: avgFps,
+      minFps: minFps,
+      worstFrameSpikeMs: Math.round(perf.worstSpikeMs),
+      stutterFramesOver50ms: perf.longFramesOver50ms,
+      sampledSeconds: Math.round(perf.fpsSamples.length * 0.5)
+    };
+
+    let ocrSummary = null;
+    if (window.OCR_METRICS && typeof window.OCR_METRICS.report === 'function') {
+      try { ocrSummary = window.OCR_METRICS.report(); } catch (e) {}
+    }
+
+    return { specs, performance: performanceStats, ocr: ocrSummary };
+  }
+
+  // 3. Inject Settings Buttons + On-Phone Report Modal
+  function injectCollectorUI() {
+    if (document.getElementById('mindar-report-modal')) return;
+
+    const st = document.createElement('style');
+    st.textContent = `
+      #mindar-report-modal {
+        position:fixed;inset:0;z-index:9600;display:none;align-items:flex-end;justify-content:center;
+        background:rgba(2,8,23,0.65);backdrop-filter:blur(4px);padding:14px;
+      }
+      #mindar-report-modal.show { display:flex; }
+      .mr-card {
+        width:min(460px,100%);max-height:86vh;display:flex;flex-direction:column;gap:10px;
+        background:var(--c-surface,#fff);color:var(--c-navy,#0F172A);
+        border:1px solid var(--c-line,#E2E8F0);border-radius:20px;
+        padding:18px 16px calc(16px + var(--safe-b,0px));box-shadow:var(--sh-3);
+      }
+      .mr-head { display:flex;align-items:center;justify-content:space-between; }
+      .mr-head b { font-size:17px; }
+      .mr-close { border:0;background:none;font-size:26px;color:var(--c-muted);cursor:pointer;padding:0 6px; }
+      .mr-row { display:grid;grid-template-columns:1fr 1fr;gap:8px; }
+      .mr-input, .mr-select {
+        width:100%;min-height:40px;padding:8px 10px;border-radius:10px;
+        border:1px solid var(--c-line);background:var(--c-bg);color:var(--c-navy);font-size:13px;
+      }
+      .mr-pre {
+        flex:1;min-height:160px;max-height:38vh;overflow:auto;margin:0;
+        background:#0B1220;color:#CBD5E1;border-radius:12px;padding:12px;
+        font:11.5px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;
+      }
+      .mr-actions { display:grid;grid-template-columns:1fr 1fr;gap:8px; }
+      .mr-status { font-size:12px;color:var(--c-success,#16A34A);min-height:16px;text-align:center;font-weight:650; }
+    `;
+    document.head.appendChild(st);
+
+    // Add rows inside #settings-screen right above Data section
+    const dataSec = document.getElementById('set-sec-data');
+    if (dataSec && dataSec.parentNode) {
+      const secLbl = document.createElement('div');
+      secLbl.className = 'sec-label';
+      secLbl.textContent = isId() ? 'Pengujian & Performa' : 'Testing & Performance';
+
+      const hudRow = document.createElement('button');
+      hudRow.type = 'button';
+      hudRow.className = 'set-row';
+      hudRow.innerHTML =
+        '<span class="set-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span>' +
+        '<span class="st"><b>' + (isId() ? 'Tampilkan FPS & OCR' : 'Show Live FPS & OCR') + '</b>' +
+        '<small>' + (isId() ? 'Overlay performa di pojok kiri atas' : 'Floating performance badge top-left') + '</small></span>' +
+        '<span class="chev" id="set-fps-state">' + (perf.hudVisible ? 'ON' : 'OFF') + '</span>';
+      hudRow.onclick = () => {
+        perf.hudVisible = !perf.hudVisible;
+        try { localStorage.setItem('mindarPerfHud', perf.hudVisible ? '1' : '0'); } catch (e) {}
+        ensureHud();
+        const badge = document.getElementById('set-fps-state');
+        if (badge) badge.textContent = perf.hudVisible ? 'ON' : 'OFF';
+      };
+
+      const repRow = document.createElement('button');
+      repRow.type = 'button';
+      repRow.className = 'set-row';
+      repRow.innerHTML =
+        '<span class="set-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>' +
+        '<span class="st"><b>' + (isId() ? 'Laporan Spesifikasi & Uji' : 'Device & Test Report') + '</b>' +
+        '<small>' + (isId() ? 'Salin atau unduh data HP, FPS, dan OCR' : 'Copy or download phone specs, FPS & OCR data') + '</small></span>' +
+        '<span class="chev">›</span>';
+      repRow.onclick = openReportModal;
+
+      dataSec.parentNode.insertBefore(secLbl, dataSec);
+      dataSec.parentNode.insertBefore(hudRow, dataSec);
+      dataSec.parentNode.insertBefore(repRow, dataSec);
+    }
+
+    const modal = document.createElement('div');
+    modal.id = 'mindar-report-modal';
+    modal.innerHTML = `
+      <div class="mr-card">
+        <div class="mr-head">
+          <b id="mr-title">Device & Test Report</b>
+          <button class="mr-close" type="button" id="mr-close">&times;</button>
+        </div>
+        <div class="mr-row">
+          <input id="mr-phone" class="mr-input" type="text" placeholder="Phone name (optional)">
+          <select id="mr-light" class="mr-select">
+            <option value="bright">Lighting: Bright</option>
+            <option value="dim">Lighting: Dim</option>
+            <option value="glare">Lighting: Glare / Angled</option>
+          </select>
+        </div>
+        <pre class="mr-pre" id="mr-pre">Collecting...</pre>
+        <div class="mr-status" id="mr-status"></div>
+        <div class="mr-actions">
+          <button type="button" class="btn-secondary" id="mr-copy">Copy JSON</button>
+          <button type="button" class="btn-primary" id="mr-dl" style="min-height:50px">Download .json</button>
+        </div>
+      </div>
+    `;
+    modal.addEventListener('click', e => { if (e.target === modal) modal.classList.remove('show'); });
+    document.body.appendChild(modal);
+
+    let lastJson = '';
+    async function refreshPreview() {
+      const phone = (document.getElementById('mr-phone').value || '').trim();
+      const light = document.getElementById('mr-light').value;
+      const report = await collectDeviceAndPerfReport(phone, light);
+      lastJson = JSON.stringify(report, null, 2);
+      document.getElementById('mr-pre').textContent = lastJson;
+    }
+
+    async function openReportModal() {
+      document.getElementById('mr-status').textContent = '';
+      document.getElementById('mr-title').textContent = isId() ? 'Laporan Spesifikasi & Uji' : 'Device & Test Report';
+      document.getElementById('mr-phone').placeholder = isId() ? 'Nama HP (opsional)' : 'Phone name (optional)';
+      document.getElementById('mr-copy').textContent = isId() ? 'Salin JSON' : 'Copy JSON';
+      document.getElementById('mr-dl').textContent = isId() ? 'Unduh .json' : 'Download .json';
+      modal.classList.add('show');
+      await refreshPreview();
+    }
+
+    document.getElementById('mr-close').onclick = () => modal.classList.remove('show');
+    document.getElementById('mr-phone').oninput = refreshPreview;
+    document.getElementById('mr-light').onchange = refreshPreview;
+
+    document.getElementById('mr-copy').onclick = async () => {
+      await refreshPreview();
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(lastJson);
+          copied = true;
+        }
+      } catch (e) {}
+      if (!copied) {
+        const ta = document.createElement('textarea');
+        ta.value = lastJson;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { copied = document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+      document.getElementById('mr-status').textContent = copied
+        ? (isId() ? 'Berhasil disalin ke clipboard.' : 'Copied to clipboard.')
+        : (isId() ? 'Gagal menyalin otomatis. Gunakan Unduh .json.' : 'Auto-copy blocked. Use Download .json.');
+    };
+
+    document.getElementById('mr-dl').onclick = async () => {
+      await refreshPreview();
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const blob = new Blob([lastJson], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mindar-test-' + stamp + '.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      document.getElementById('mr-status').textContent = isId() ? 'File JSON diunduh.' : 'JSON report downloaded.';
+    };
+  }
+
+  window.collectPhoneSpecs = collectDeviceAndPerfReport;
+
+  function bootCollector() {
+    startPerfLoop();
+    injectCollectorUI();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootCollector);
+  } else {
+    bootCollector();
+  }
+})();
