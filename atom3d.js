@@ -1773,3 +1773,93 @@
     installHooks();
   }
 })();
+
+async function collectPhoneSpecs() {
+  const specs = {
+    timestamp: new Date().toISOString(),
+    userAgent: navigator.userAgent,
+    platform: navigator.platform || 'unknown',
+    deviceModel: 'unknown (manual input needed on iOS)',
+    osVersion: 'unknown',
+    browser: 'unknown',
+    cpuCores: navigator.hardwareConcurrency || 'unknown',
+    approxRamGB: navigator.deviceMemory || 'unsupported',
+    screenCss: window.screen.width + 'x' + window.screen.height,
+    viewportCss: window.innerWidth + 'x' + window.innerHeight,
+    pixelRatio: window.devicePixelRatio || 1,
+    gpuVendor: 'unknown',
+    gpuRenderer: 'unknown',
+    cameraActive: 'inactive',
+    cameraFocusModes: 'unknown',
+    networkType: 'unsupported',
+    webxrArSupported: (typeof arSupported !== 'undefined') ? arSupported : 'unknown'
+  };
+
+  // 1. High-entropy phone model & OS version (Chrome Android / Samsung Internet)
+  if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
+    try {
+      const ua = await navigator.userAgentData.getHighEntropyValues([
+        'model', 'platform', 'platformVersion', 'fullVersionList'
+      ]);
+      if (ua.model) specs.deviceModel = ua.model;
+      if (ua.platform) specs.platform = ua.platform;
+      if (ua.platformVersion) specs.osVersion = ua.platformVersion;
+      if (Array.isArray(ua.fullVersionList) && ua.fullVersionList.length) {
+        specs.browser = ua.fullVersionList.map(b => b.brand + ' ' + b.version).join(' | ');
+      }
+    } catch (e) {}
+  }
+
+  // 2. GPU info via WebGL
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (gl) {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        specs.gpuVendor = gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || 'masked';
+        specs.gpuRenderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || 'masked';
+      }
+    }
+  } catch (e) {}
+
+  // 3. Active camera stream settings (available while scanner is open)
+  try {
+    const vid = document.getElementById('camera-feed');
+    if (vid && vid.srcObject) {
+      const track = vid.srcObject.getVideoTracks()[0];
+      if (track) {
+        const s = track.getSettings ? track.getSettings() : {};
+        specs.cameraActive = (s.width || '?') + 'x' + (s.height || '?') + ' @ ' + (s.frameRate ? Math.round(s.frameRate) + 'fps' : '?');
+        if (track.getCapabilities) {
+          const cap = track.getCapabilities();
+          if (cap.focusMode) specs.cameraFocusModes = cap.focusMode.join(', ');
+        }
+      }
+    }
+  } catch (e) {}
+
+  // 4. Network info (Chrome Android)
+  if (navigator.connection) {
+    specs.networkType = (navigator.connection.effectiveType || '?') +
+      (navigator.connection.downlink ? ' (' + navigator.connection.downlink + ' Mbps, ' + navigator.connection.rtt + 'ms RTT)' : '');
+  }
+
+  console.table(specs);
+  return specs;
+}
+
+async function exportThesisTestReport(manualPhoneLabel) {
+  const specs = await collectPhoneSpecs();
+  if (manualPhoneLabel) specs.manualPhoneLabel = manualPhoneLabel;
+  const ocr = (window.OCR_METRICS && typeof window.OCR_METRICS.report === 'function')
+    ? window.OCR_METRICS.report()
+    : null;
+  const payload = { specs, ocr };
+  const json = JSON.stringify(payload, null, 2);
+  console.log(json);
+  return payload;
+}
+
+window.collectPhoneSpecs = collectPhoneSpecs;
+window.exportThesisTestReport = exportThesisTestReport;
