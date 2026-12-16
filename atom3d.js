@@ -1269,6 +1269,7 @@
   }
 
   function hideArAtomHud() {
+    arBaseSym = null;
     const hud = document.getElementById('atom-ar-hud');
     if (hud) hud.classList.remove('show');
     const labRow = document.getElementById('a3d-ar-lab-row');
