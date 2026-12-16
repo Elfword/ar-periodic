@@ -3063,9 +3063,22 @@
       if (f) f.classList.remove('show');
       const sf = document.getElementById('scan-frame');
       if (sf) sf.classList.remove('detected');
+      const lb = document.getElementById('lock-btn');
+      if (lb) lb.style.display = 'none';
+      const pb = document.getElementById('place-btn');
+      if (pb) pb.style.display = 'none';
+      const fb = document.getElementById('fusion-bar');
+      if (fb) fb.style.display = 'none';
+      if (arModel) arModel.innerHTML = '';
       hideDetectToast();
-      statusEl.style.display = 'flex';
+      closeExplanation();
+      statusEl.className = '';
+      statusEl.style.display = (video && video.srcObject) ? 'flex' : 'none';
+      statusEl.textContent = t('statusScanning');
       currentSymbol = null;
+      currentCompound = null;
+      lockedElement = null;
+      fusionActive = false;
       clearVotes();
     }
 
