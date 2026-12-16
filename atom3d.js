@@ -1,5 +1,5 @@
 /* ============================================================================
-   MindAR 3D Atomic Structure, Particle Lab & Procedural Molecule Module
+   MindAR 3D Atomic Structure, 3D Spatial Data Plaques & Molecule Module
    Drop-in extension for index (6).html (requires A-Frame 1.4.0 / THREE)
    ============================================================================ */
 (function () {
@@ -24,6 +24,12 @@
       badgeOriginal: 'Original',
       badgeMutated: 'New Element',
       badgeIsotope: 'Isotope',
+      plaqueZTitle: 'ATOMIC NUMBER (Z)',
+      plaqueZSub: '{p} Protons (+)',
+      plaqueATitle: 'ATOMIC MASS (A)',
+      plaqueASub: '{p}p + {n}n in nucleus',
+      plaqueSTitle: 'ELECTRON SHELLS',
+      plaqueSVal: '{s} Shell(s)',
       compareMutated: 'Original: {origName} ({origSym}, Z={origZ}) -> Now: {curName} ({curSym}, Z={curZ})',
       compareIsotope: 'Original: {origName}-{origA} -> Isotope: {curName}-{curA} (Z={curZ} stays the same)',
       mutatedMsg: 'Proton changed! Element mutated to {name} ({sym}, Z={z}).',
@@ -55,6 +61,12 @@
       badgeOriginal: 'Asli',
       badgeMutated: 'Unsur Baru',
       badgeIsotope: 'Isotop',
+      plaqueZTitle: 'NOMOR ATOM (Z)',
+      plaqueZSub: '{p} Proton (+)',
+      plaqueATitle: 'MASSA ATOM (A)',
+      plaqueASub: '{p}p + {n}n di inti',
+      plaqueSTitle: 'KULIT ELEKTRON',
+      plaqueSVal: '{s} Kulit',
       compareMutated: 'Asli: {origName} ({origSym}, Z={origZ}) -> Sekarang: {curName} ({curSym}, Z={curZ})',
       compareIsotope: 'Asli: {origName}-{origA} -> Isotop: {curName}-{curA} (Z={curZ} tetap sama)',
       mutatedMsg: 'Jumlah proton berubah! Unsur berubah menjadi {name} ({sym}, Z={z}).',
@@ -147,7 +159,149 @@
     return map[symUpper] || (ELEMENTS[symUpper] && ELEMENTS[symUpper].color) || '#38BDF8';
   }
 
-  // 3. Shared Procedural 3D Bohr Atom Builder (Three.js)
+  // 3. WebGL Disposal & 3D Floating Plaque Helpers
+  function disposeObject3D(obj) {
+    if (!obj) return;
+    obj.traverse(child => {
+      if (child.geometry && typeof child.geometry.dispose === 'function') {
+        child.geometry.dispose();
+      }
+      if (child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        mats.forEach(mat => {
+          if (!mat) return;
+          if (mat.map && typeof mat.map.dispose === 'function') mat.map.dispose();
+          if (typeof mat.dispose === 'function') mat.dispose();
+        });
+      }
+    });
+  }
+
+  function drawRoundRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
+  // Creates a physical 3D glass/neon slab readable from BOTH front and back
+  function create3DDataPlaque(THREE, cfg) {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 224;
+    const ctx = c.getContext('2d');
+
+    // Deep slate card base
+    ctx.fillStyle = cfg.bgHex || '#091526';
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    // Subtle colored wash from top
+    const grad = ctx.createLinearGradient(0, 0, 0, c.height);
+    grad.addColorStop(0, cfg.tintRgba || 'rgba(56,189,248,0.22)');
+    grad.addColorStop(1, 'rgba(9,21,38,0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    // Crisp inner border
+    drawRoundRect(ctx, 10, 10, c.width - 20, c.height - 20, 24);
+    ctx.lineWidth = cfg.highlighted ? 10 : 6;
+    ctx.strokeStyle = cfg.accentCss;
+    ctx.stroke();
+
+    // Header label
+    ctx.font = '800 30px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillStyle = cfg.headerCss || cfg.accentCss;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cfg.title, c.width / 2, 48);
+
+    // Big bold primary value (e.g. "26" or "56 u")
+    ctx.font = '800 84px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(cfg.value, c.width / 2, 120);
+
+    // Bottom breakdown caption (e.g. "26 Protons (+)" or "26p + 30n")
+    ctx.font = '700 28px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillText(cfg.sub, c.width / 2, 182);
+
+    const tex = new THREE.CanvasTexture(c);
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    else if (THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 4;
+
+    const w = cfg.width || 0.72;
+    const h = cfg.height || 0.315;
+    const depth = cfg.depth || 0.042;
+    const opacity = cfg.dimmed ? 0.24 : 0.96;
+
+    const faceMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: opacity < 0.99,
+      opacity: opacity
+    });
+
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: cfg.accentHex,
+      emissive: cfg.accentHex,
+      emissiveIntensity: cfg.highlighted ? 0.95 : (cfg.dimmed ? 0.12 : 0.45),
+      roughness: 0.25,
+      metalness: 0.35,
+      transparent: opacity < 0.99,
+      opacity: opacity
+    });
+
+    // BoxGeometry material order: +X, -X, +Y, -Y, +Z (front), -Z (back)
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, depth),
+      [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, faceMat]
+    );
+    mesh.frustumCulled = false;
+
+    const holder = new THREE.Group();
+    holder.add(mesh);
+    return { holder, mesh, edgeMat };
+  }
+
+  function create3DLeaderCallout(THREE, startPt, elbowPt, endPt, colorHex, dimmed) {
+    const group = new THREE.Group();
+    const geom = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(startPt[0], startPt[1], startPt[2]),
+      new THREE.Vector3(elbowPt[0], elbowPt[1], elbowPt[2]),
+      new THREE.Vector3(endPt[0], endPt[1], endPt[2])
+    ]);
+    const lineMat = new THREE.LineBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: dimmed ? 0.16 : 0.85
+    });
+    const line = new THREE.Line(geom, lineMat);
+    line.frustumCulled = false;
+    group.add(line);
+
+    // Glowing 3D anchor bead right on the target (nucleus or shell)
+    const dotMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: dimmed ? 0.2 : 0.95
+    });
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 10), dotMat);
+    dot.position.set(endPt[0], endPt[1], endPt[2]);
+    dot.frustumCulled = false;
+    group.add(dot);
+
+    return group;
+  }
+
+  // 4. Shared Procedural 3D Bohr Atom + 3D Z/A Plaques Builder
   function fibonacciSpherePoints(count, radius) {
     const pts = [];
     if (count <= 0) return pts;
@@ -171,13 +325,18 @@
   function buildBohrAtomGroup(THREE, opts) {
     const protons = Math.max(1, Math.min(118, opts.protons || 1));
     const neutrons = Math.max(0, Math.min(200, opts.neutrons || 0));
+    const massNum = protons + neutrons;
     const shells = (opts.shells && opts.shells.length) ? opts.shells : [protons];
     const mode = opts.mode || 'all';
+    const targetRadius = opts.targetRadius || 0.85;
     const totalNucleons = protons + neutrons;
 
-    const root = new THREE.Group();
+    const outerRoot = new THREE.Group();
+    const atomCore = new THREE.Group();
+    outerRoot.add(atomCore);
+
     const nucleusGroup = new THREE.Group();
-    root.add(nucleusGroup);
+    atomCore.add(nucleusGroup);
 
     const nucRadius = totalNucleons === 1 ? 0.14 : Math.min(0.42, 0.13 + Math.cbrt(totalNucleons) * 0.068);
     const particleR = totalNucleons <= 4 ? 0.11 : Math.max(0.055, (nucRadius * 1.15) / Math.cbrt(totalNucleons));
@@ -216,6 +375,7 @@
     const dummy = new THREE.Object3D();
 
     const protonMesh = new THREE.InstancedMesh(sphereGeo, protonMat, pPts.length);
+    protonMesh.frustumCulled = false;
     pPts.forEach((pt, idx) => {
       dummy.position.set(pt.x, pt.y, pt.z);
       dummy.updateMatrix();
@@ -226,6 +386,7 @@
 
     if (nPts.length > 0) {
       const neutronMesh = new THREE.InstancedMesh(sphereGeo, neutronMat, nPts.length);
+      neutronMesh.frustumCulled = false;
       nPts.forEach((pt, idx) => {
         dummy.position.set(pt.x, pt.y, pt.z);
         dummy.updateMatrix();
@@ -239,9 +400,9 @@
     if (mode === 'A') {
       const haloGeo = new THREE.SphereGeometry(nucRadius + particleR * 1.4, 24, 18);
       const haloMat = new THREE.MeshBasicMaterial({
-        color: 0x38BDF8,
+        color: 0x6366F1,
         transparent: true,
-        opacity: 0.18,
+        opacity: 0.22,
         depthWrite: false
       });
       massHalo = new THREE.Mesh(haloGeo, haloMat);
@@ -249,7 +410,7 @@
     }
 
     const shellsGroup = new THREE.Group();
-    root.add(shellsGroup);
+    atomCore.add(shellsGroup);
 
     const numShells = shells.length;
     const minOrbit = nucRadius + 0.34;
@@ -311,18 +472,124 @@
       });
     });
 
+    // Scale atom core slightly tighter (~80% of targetRadius) so 3D plaques frame it cleanly
     const maxR = minOrbit + Math.max(0, numShells - 1) * orbitStep + 0.12;
-    const normScale = (opts.targetRadius || 0.85) / Math.max(0.7, maxR);
-    root.scale.setScalar(normScale);
+    const normScale = (targetRadius * 0.80) / Math.max(0.7, maxR);
+    atomCore.scale.setScalar(normScale);
 
-    root.userData = { nucleusGroup, protonMesh, protonMat, massHalo, animators, mode };
-    return root;
+    // 3D Spatial Data Plaques (scaled directly by targetRadius so text is always crisp)
+    const labelsGroup = new THREE.Group();
+    labelsGroup.scale.setScalar(targetRadius);
+    outerRoot.add(labelsGroup);
+
+    const floatingPlaques = [];
+
+    // 3D Atomic Number (Z) Plaque - Top Left
+    const zHighlighted = (mode === 'Z');
+    const zDimmed = (mode === 'A' || mode === 'shells');
+    const zPlaque = create3DDataPlaque(THREE, {
+      title: at('plaqueZTitle'),
+      value: String(protons),
+      sub: at('plaqueZSub', { p: protons }),
+      accentCss: '#F87171',
+      headerCss: '#FCA5A5',
+      accentHex: 0xEF4444,
+      tintRgba: 'rgba(239,68,68,0.28)',
+      highlighted: zHighlighted,
+      dimmed: zDimmed
+    });
+    const zPos = [-0.54, 0.78, 0.24];
+    zPlaque.holder.position.set(zPos[0], zPos[1], zPos[2]);
+    zPlaque.holder.rotation.set(0.06, 0.24, 0);
+    if (zHighlighted) zPlaque.holder.scale.setScalar(1.12);
+    labelsGroup.add(zPlaque.holder);
+    labelsGroup.add(create3DLeaderCallout(
+      THREE,
+      [zPos[0] + 0.22, zPos[1] - 0.16, zPos[2] - 0.02],
+      [-0.20, 0.36, 0.12],
+      [-0.06, 0.08, 0.04],
+      0xEF4444,
+      zDimmed
+    ));
+    floatingPlaques.push({ holder: zPlaque.holder, edgeMat: zPlaque.edgeMat, baseY: zPos[1], phase: 0, active: zHighlighted });
+
+    // 3D Atomic Mass (A) Plaque - Bottom Right
+    const aHighlighted = (mode === 'A');
+    const aDimmed = (mode === 'Z' || mode === 'shells');
+    const aPlaque = create3DDataPlaque(THREE, {
+      title: at('plaqueATitle'),
+      value: massNum + ' u',
+      sub: at('plaqueASub', { p: protons, n: neutrons }),
+      accentCss: '#818CF8',
+      headerCss: '#C7D2FE',
+      accentHex: 0x6366F1,
+      tintRgba: 'rgba(99,102,241,0.30)',
+      highlighted: aHighlighted,
+      dimmed: aDimmed
+    });
+    const aPos = [0.54, -0.78, 0.24];
+    aPlaque.holder.position.set(aPos[0], aPos[1], aPos[2]);
+    aPlaque.holder.rotation.set(-0.06, -0.24, 0);
+    if (aHighlighted) aPlaque.holder.scale.setScalar(1.12);
+    labelsGroup.add(aPlaque.holder);
+    labelsGroup.add(create3DLeaderCallout(
+      THREE,
+      [aPos[0] - 0.22, aPos[1] + 0.16, aPos[2] - 0.02],
+      [0.20, -0.36, 0.12],
+      [0.08, -0.07, 0.04],
+      0x818CF8,
+      aDimmed
+    ));
+    floatingPlaques.push({ holder: aPlaque.holder, edgeMat: aPlaque.edgeMat, baseY: aPos[1], phase: 2.1, active: aHighlighted });
+
+    // 3D Electron Shells Plaque - Top Right (shown in Shells mode)
+    if (mode === 'shells') {
+      const sPlaque = create3DDataPlaque(THREE, {
+        title: at('plaqueSTitle'),
+        value: at('plaqueSVal', { s: shells.length }),
+        sub: shells.join(' · '),
+        accentCss: '#FBBF24',
+        headerCss: '#FDE68A',
+        accentHex: 0xF59E0B,
+        tintRgba: 'rgba(245,158,11,0.28)',
+        highlighted: true,
+        dimmed: false,
+        width: 0.78
+      });
+      const sPos = [0.46, 0.78, 0.24];
+      sPlaque.holder.position.set(sPos[0], sPos[1], sPos[2]);
+      sPlaque.holder.rotation.set(0.05, -0.22, 0);
+      sPlaque.holder.scale.setScalar(1.08);
+      labelsGroup.add(sPlaque.holder);
+      labelsGroup.add(create3DLeaderCallout(
+        THREE,
+        [sPos[0] - 0.12, sPos[1] - 0.16, sPos[2] - 0.02],
+        [0.44, 0.44, 0.12],
+        [0.48, 0.24, 0.0],
+        0xFBBF24,
+        false
+      ));
+      floatingPlaques.push({ holder: sPlaque.holder, edgeMat: sPlaque.edgeMat, baseY: sPos[1], phase: 4.2, active: true });
+    }
+
+    outerRoot.userData = {
+      nucleusGroup,
+      protonMesh,
+      protonMat,
+      massHalo,
+      animators,
+      floatingPlaques,
+      mode
+    };
+    return outerRoot;
   }
 
   function animateBohrAtom(root, timeMs, dtMs) {
     if (!root || !root.userData) return;
     const ud = root.userData;
     const safeDt = Math.min(dtMs || 16, 50);
+    const tSec = (timeMs || 0) * 0.001;
+
     if (ud.nucleusGroup) {
       ud.nucleusGroup.rotation.y += 0.0005 * safeDt;
       ud.nucleusGroup.rotation.x += 0.00025 * safeDt;
@@ -332,7 +599,7 @@
         ud.animators[i].spinner.rotation.z += ud.animators[i].speed * safeDt;
       }
     }
-    const pulse = 0.5 + 0.5 * Math.sin((timeMs || 0) * 0.005);
+    const pulse = 0.5 + 0.5 * Math.sin(tSec * 5.0);
     if (ud.mode === 'Z' && ud.protonMat) {
       ud.protonMat.emissiveIntensity = 0.45 + pulse * 0.75;
     }
@@ -340,9 +607,18 @@
       const s = 1.0 + pulse * 0.08;
       ud.massHalo.scale.set(s, s, s);
     }
+    if (ud.floatingPlaques) {
+      for (let i = 0; i < ud.floatingPlaques.length; i++) {
+        const p = ud.floatingPlaques[i];
+        p.holder.position.y = p.baseY + Math.sin(tSec * 2.2 + p.phase) * 0.022;
+        if (p.active && p.edgeMat) {
+          p.edgeMat.emissiveIntensity = 0.55 + pulse * 0.65;
+        }
+      }
+    }
   }
 
-  // 4. Procedural 3D Ball-and-Stick Molecule Builder
+  // 5. Procedural 3D Ball-and-Stick Molecule Builder
   function buildMoleculeGroup(THREE, formula) {
     const atoms = parseFormulaAtoms(formula);
     const group = new THREE.Group();
@@ -428,7 +704,7 @@
     return group;
   }
 
-  // 5. Register A-Frame Components
+  // 6. Register A-Frame Components
   if (typeof AFRAME !== 'undefined') {
     if (!AFRAME.components['bohr-atom']) {
       AFRAME.registerComponent('bohr-atom', {
@@ -437,10 +713,16 @@
           protons:  { type: 'int',    default: -1 },
           neutrons: { type: 'int',    default: -1 },
           mode:     { type: 'string', default: 'all' },
-          radius:   { type: 'number', default: 0.82 }
+          radius:   { type: 'number', default: 0.85 },
+          lang:     { type: 'string', default: 'en' }
         },
         init: function () { this.atomRoot = null; },
         update: function () {
+          if (this.atomRoot) {
+            disposeObject3D(this.atomRoot);
+            this.el.removeObject3D('mesh');
+            this.atomRoot = null;
+          }
           const d = this.data;
           const sym = (d.symbol || 'FE').toUpperCase();
           const el = (typeof ELEMENTS !== 'undefined' && ELEMENTS[sym]) || ELEMENTS.FE;
@@ -462,6 +744,7 @@
           if (this.atomRoot) animateBohrAtom(this.atomRoot, time, dt);
         },
         remove: function () {
+          if (this.atomRoot) disposeObject3D(this.atomRoot);
           this.el.removeObject3D('mesh');
           this.atomRoot = null;
         }
@@ -472,6 +755,7 @@
       AFRAME.registerComponent('molecule-3d', {
         schema: { formula: { type: 'string', default: 'H2O' } },
         update: function () {
+          if (this.molGroup) disposeObject3D(this.molGroup);
           this.molGroup = buildMoleculeGroup(AFRAME.THREE, this.data.formula);
           this.el.setObject3D('mesh', this.molGroup);
         },
@@ -482,6 +766,7 @@
           }
         },
         remove: function () {
+          if (this.molGroup) disposeObject3D(this.molGroup);
           this.el.removeObject3D('mesh');
           this.molGroup = null;
         }
@@ -489,12 +774,17 @@
     }
   }
 
-  // 6. Inject Styles & Floating DOM UI
+  // 7. Inject Styles & Floating DOM UI
   function injectStylesAndDOM() {
     if (document.getElementById('atom3d-styles')) return;
     const style = document.createElement('style');
     style.id = 'atom3d-styles';
     style.textContent = `
+      /* Keep 3D atom & 3D plaques bright above the dim scan-frame backdrop */
+      #ar-scene-wrapper { z-index: 4 !important; }
+      /* Hide duplicate floating Log pill so it never overlaps the manual picker */
+      #log-btn { display: none !important; }
+
       /* Live AR Atom Teaching HUD */
       #atom-ar-hud {
         position: fixed;
@@ -620,7 +910,7 @@
         background: rgba(56,189,248,0.2); color: #7DD3FC;
       }
       .dd-atom-canvas-wrap {
-        position: relative; width: 100%; height: 280px; border-radius: 14px;
+        position: relative; width: 100%; height: 300px; border-radius: 14px;
         overflow: hidden; touch-action: none; cursor: grab;
       }
       .dd-atom-canvas-wrap:active { cursor: grabbing; }
@@ -629,7 +919,7 @@
       /* Live Periodic Table Tile Overlay Inside 3D Canvas */
       .dd-live-tile {
         position: absolute; top: 10px; left: 10px; z-index: 4;
-        width: 96px; padding: 8px 9px; border-radius: 12px;
+        width: 92px; padding: 7px 8px; border-radius: 12px;
         background: rgba(11, 27, 48, 0.84);
         backdrop-filter: blur(8px);
         border: 1.5px solid rgba(56, 189, 248, 0.5);
@@ -638,13 +928,13 @@
       }
       .dd-live-tile.mutated { border-color: #EF4444; background: rgba(69, 10, 10, 0.82); }
       .dd-live-tile.isotope { border-color: #818CF8; background: rgba(30, 27, 75, 0.84); }
-      .dlt-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; font-weight: 750; }
+      .dlt-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 10.5px; font-weight: 750; }
       .dlt-z { color: #F87171; }
-      .dlt-a { color: #94A3B8; font-size: 10.5px; }
-      .dlt-sym { font-size: 28px; font-weight: 800; color: #FFFFFF; text-align: center; line-height: 1.1; margin: 2px 0; }
-      .dlt-name { font-size: 11px; font-weight: 650; color: #CBD5E1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .dlt-a { color: #94A3B8; font-size: 10px; }
+      .dlt-sym { font-size: 26px; font-weight: 800; color: #FFFFFF; text-align: center; line-height: 1.1; margin: 2px 0; }
+      .dlt-name { font-size: 10.5px; font-weight: 650; color: #CBD5E1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .dlt-tag {
-        margin-top: 5px; text-align: center; font-size: 9.5px; font-weight: 750;
+        margin-top: 4px; text-align: center; font-size: 9px; font-weight: 750;
         text-transform: uppercase; letter-spacing: .3px;
         padding: 2px 5px; border-radius: 6px;
         background: rgba(56, 189, 248, 0.22); color: #7DD3FC;
@@ -812,7 +1102,7 @@
     document.getElementById('a3d-ar-reset').onclick = resetArParticles;
   }
 
-  // 7. Live AR Atom State & Controls
+  // 8. Live AR Atom State & Controls
   let arAtomView = 'atom';
   let arAtomMode = 'all';
   let arBaseSym = null;
@@ -848,10 +1138,10 @@
   function renderArAtomModel() {
     const modelHost = document.getElementById('ar-model');
     if (!modelHost || !arBaseSym) return;
-    if (typeof arMode !== 'undefined' && arMode === 'markerless') return;
 
     const targetKey = KEY_BY_NUMBER[arCurProtons] || arBaseSym;
     const el = ELEMENTS[targetKey] || ELEMENTS[arBaseSym];
+    const lang = (typeof currentLang === 'string') ? currentLang : 'en';
 
     if (arAtomView === 'real' && typeof hasElementModel === 'function' && hasElementModel(targetKey)) {
       const modelEl = document.createElement('a-gltf-model');
@@ -871,7 +1161,8 @@
         '; protons: ' + arCurProtons +
         '; neutrons: ' + arCurNeutrons +
         '; mode: ' + arAtomMode +
-        '; radius: 0.85'
+        '; radius: 0.85' +
+        '; lang: ' + lang
       );
       modelHost.innerHTML = '';
       modelHost.appendChild(ent);
@@ -922,6 +1213,14 @@
     if (nameEl && el) nameEl.textContent = getElementName(el) + (arCurProtons + arCurNeutrons !== parseMassNumber(el) ? ' (' + at('badgeIsotope') + ')' : '');
     if (numEl) numEl.textContent = String(arCurProtons);
     if (massEl) massEl.textContent = (arCurProtons + arCurNeutrons) + ' u';
+
+    // Keep lock button positioned cleanly above the bottom card in both AR modes
+    const lockBtn = document.getElementById('lock-btn');
+    const placeBtn = document.getElementById('place-btn');
+    if (lockBtn) {
+      const hasPlace = placeBtn && placeBtn.style.display !== 'none';
+      lockBtn.style.bottom = hasPlace ? 'calc(var(--safe-b, 0px) + 276px)' : 'calc(var(--safe-b, 0px) + 220px)';
+    }
   }
 
   function setArViewMode(v) {
@@ -977,7 +1276,7 @@
     if (labRow) labRow.classList.remove('show');
   }
 
-  // 8. Manual Element Picker (OCR Fallback in Scanner)
+  // 9. Manual Element Picker (OCR Fallback in Scanner)
   const FEATURED_SYMS = ['FE', 'H', 'C', 'O', 'NA', 'CL', 'N', 'CA', 'CU', 'AU', 'HE', 'MG'];
 
   function openManualPicker() {
@@ -1035,13 +1334,14 @@
     });
   }
 
-  // 9. Interactive 3D Atom Lab Inside Discovery Detail Page
+  // 10. Interactive 3D Atom Lab Inside Discovery Detail Page
   let detailViewer = null;
 
   function destroyDetailViewer() {
     if (!detailViewer) return;
     if (detailViewer.rafId) cancelAnimationFrame(detailViewer.rafId);
     if (detailViewer.onResize) window.removeEventListener('resize', detailViewer.onResize);
+    if (detailViewer.scene) disposeObject3D(detailViewer.scene);
     if (detailViewer.renderer) {
       try { detailViewer.renderer.dispose(); } catch (e) {}
     }
@@ -1067,7 +1367,6 @@
     const isMutated = (targetKey !== baseSym);
     const isIsotope = (!isMutated && curMass !== origMass) || (isMutated && curMass !== curStdMass);
 
-    // 1) Update Top Hero Card (.dd-hero)
     const hero = content.querySelector('.dd-hero');
     if (hero) {
       const symEl  = hero.querySelector('.dd-symbol');
@@ -1083,7 +1382,6 @@
       if (vals[2]) vals[2].textContent = 'P: ' + curEl.period + ' | G: ' + (curEl.group || '-');
       if (vals[3]) vals[3].textContent = getElementState(curEl);
 
-      // Inject or update the comparison banner right above the hero stats grid
       let cmp = document.getElementById('dd-hero-compare');
       if (!cmp) {
         cmp = document.createElement('div');
@@ -1113,7 +1411,6 @@
       }
     }
 
-    // 2) Update Live Periodic Tile inside the 3D Canvas
     const tile = document.getElementById('dd-live-tile');
     if (tile) {
       tile.className = 'dd-live-tile' + (isMutated ? ' mutated' : (curMass !== origMass ? ' isotope' : ''));
@@ -1129,7 +1426,6 @@
       `;
     }
 
-    // 3) Keep About section and Electron Config card consistent below
     const sections = content.querySelectorAll('.dd-section');
     sections.forEach(sec => {
       if (sec.querySelector('model-viewer')) return;
@@ -1209,7 +1505,7 @@
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50);
-    camera.position.set(0, 0.2, 2.75);
+    camera.position.set(0, 0.12, 3.25);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.72));
     const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
@@ -1223,7 +1519,7 @@
     scene.add(pivot);
 
     let atomRoot = null;
-    let targetCamZ = 2.75;
+    let targetCamZ = 3.25;
 
     function resetLab() {
       state.protons = el.number;
@@ -1234,7 +1530,10 @@
     }
 
     function rebuild() {
-      if (atomRoot) pivot.remove(atomRoot);
+      if (atomRoot) {
+        disposeObject3D(atomRoot);
+        pivot.remove(atomRoot);
+      }
       const targetKey = KEY_BY_NUMBER[state.protons] || state.baseSym;
       const curEl = ELEMENTS[targetKey] || el;
       const shells = parseShells(curEl);
@@ -1243,11 +1542,11 @@
         neutrons: state.neutrons,
         shells: shells,
         mode: state.mode,
-        targetRadius: 0.92
+        targetRadius: 0.96
       });
       pivot.add(atomRoot);
 
-      targetCamZ = (state.mode === 'Z' || state.mode === 'A') ? 2.15 : 2.75;
+      targetCamZ = (state.mode === 'Z' || state.mode === 'A') ? 2.95 : 3.25;
 
       const dispSym = (typeof SYMBOL_BY_UPPER !== 'undefined' && SYMBOL_BY_UPPER[targetKey]) || targetKey;
       const massNum = state.protons + state.neutrons;
@@ -1312,12 +1611,12 @@
       detailViewer.rafId = requestAnimationFrame(loop);
     }
 
-    detailViewer = { renderer, rafId: null, onResize: resize, refresh: rebuild };
+    detailViewer = { renderer, scene, rafId: null, onResize: resize, refresh: rebuild };
     window.addEventListener('resize', resize);
     detailViewer.rafId = requestAnimationFrame(loop);
   }
 
-  // 10. Non-Destructive Hooks Into Original index (6).html Functions
+  // 11. Non-Destructive Hooks Into Original index (6).html Functions
   function installHooks() {
     injectStylesAndDOM();
 
@@ -1432,7 +1731,8 @@
           '; protons: ' + arCurProtons +
           '; neutrons: ' + arCurNeutrons +
           '; mode: ' + arAtomMode +
-          '; radius: 0.14'
+          '; radius: 0.14' +
+          '; lang: ' + (id ? 'id' : 'en')
         );
         sc.setAttribute('ar-hit-test', 'enabled', true);
         if (typeof pauseCameraForAR === 'function') pauseCameraForAR();
@@ -1457,6 +1757,7 @@
       window.applyLanguage = function () {
         _origApplyLang.apply(this, arguments);
         refreshArHudUI();
+        renderArAtomModel();
         if (detailViewer && typeof detailViewer.refresh === 'function') detailViewer.refresh();
         const hint = document.getElementById('pt-hint');
         if (hint) hint.textContent = at('ptHintOpen');
