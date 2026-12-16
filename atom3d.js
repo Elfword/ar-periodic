@@ -199,36 +199,30 @@
     c.height = 224;
     const ctx = c.getContext('2d');
 
-    // Deep slate card base
     ctx.fillStyle = cfg.bgHex || '#091526';
     ctx.fillRect(0, 0, c.width, c.height);
 
-    // Subtle colored wash from top
     const grad = ctx.createLinearGradient(0, 0, 0, c.height);
     grad.addColorStop(0, cfg.tintRgba || 'rgba(56,189,248,0.22)');
     grad.addColorStop(1, 'rgba(9,21,38,0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, c.width, c.height);
 
-    // Crisp inner border
     drawRoundRect(ctx, 10, 10, c.width - 20, c.height - 20, 24);
     ctx.lineWidth = cfg.highlighted ? 10 : 6;
     ctx.strokeStyle = cfg.accentCss;
     ctx.stroke();
 
-    // Header label
     ctx.font = '800 30px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillStyle = cfg.headerCss || cfg.accentCss;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(cfg.title, c.width / 2, 48);
 
-    // Big bold primary value (e.g. "26" or "56 u")
     ctx.font = '800 84px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(cfg.value, c.width / 2, 120);
 
-    // Bottom breakdown caption (e.g. "26 Protons (+)" or "26p + 30n")
     ctx.font = '700 28px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.fillStyle = '#CBD5E1';
     ctx.fillText(cfg.sub, c.width / 2, 182);
@@ -259,7 +253,6 @@
       opacity: opacity
     });
 
-    // BoxGeometry material order: +X, -X, +Y, -Y, +Z (front), -Z (back)
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(w, h, depth),
       [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, faceMat]
@@ -287,7 +280,6 @@
     line.frustumCulled = false;
     group.add(line);
 
-    // Glowing 3D anchor bead right on the target (nucleus or shell)
     const dotMat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
@@ -301,7 +293,7 @@
     return group;
   }
 
-  // 4. Shared Procedural 3D Bohr Atom + 3D Z/A Plaques Builder
+  // 4. Shared Procedural 3D Bohr Atom + 3D Z/A/Shells Plaques Builder
   function fibonacciSpherePoints(count, radius) {
     const pts = [];
     if (count <= 0) return pts;
@@ -475,12 +467,11 @@
       });
     });
 
-    // Scale atom core slightly tighter (~80% of targetRadius) so 3D plaques frame it cleanly
     const maxR = minOrbit + Math.max(0, numShells - 1) * orbitStep + 0.12;
     const normScale = (targetRadius * 0.80) / Math.max(0.7, maxR);
     atomCore.scale.setScalar(normScale);
 
-    // 3D Spatial Data Plaques (scaled directly by targetRadius so text is always crisp)
+    // 3D Spatial Data Plaques
     const labelsGroup = new THREE.Group();
     labelsGroup.scale.setScalar(targetRadius);
     outerRoot.add(labelsGroup);
@@ -580,33 +571,6 @@
       phase: 4.2,
       active: sHighlighted
     });
-      const sPlaque = create3DDataPlaque(THREE, {
-        title: at('plaqueSTitle'),
-        value: at('plaqueSVal', { s: shells.length }),
-        sub: shells.join(' · '),
-        accentCss: '#FBBF24',
-        headerCss: '#FDE68A',
-        accentHex: 0xF59E0B,
-        tintRgba: 'rgba(245,158,11,0.28)',
-        highlighted: true,
-        dimmed: false,
-        width: 0.78
-      });
-      const sPos = [0.46, 0.78, 0.24];
-      sPlaque.holder.position.set(sPos[0], sPos[1], sPos[2]);
-      sPlaque.holder.rotation.set(0.05, -0.22, 0);
-      sPlaque.holder.scale.setScalar(1.08);
-      labelsGroup.add(sPlaque.holder);
-      labelsGroup.add(create3DLeaderCallout(
-        THREE,
-        [sPos[0] - 0.12, sPos[1] - 0.16, sPos[2] - 0.02],
-        [0.44, 0.44, 0.12],
-        [0.48, 0.24, 0.0],
-        0xFBBF24,
-        false
-      ));
-      floatingPlaques.push({ holder: sPlaque.holder, edgeMat: sPlaque.edgeMat, baseY: sPos[1], phase: 4.2, active: true });
-    }
 
     outerRoot.userData = {
       nucleusGroup,
@@ -1250,7 +1214,6 @@
     if (numEl) numEl.textContent = String(arCurProtons);
     if (massEl) massEl.textContent = (arCurProtons + arCurNeutrons) + ' u';
 
-    // Keep lock button positioned cleanly above the bottom card in both AR modes
     const lockBtn = document.getElementById('lock-btn');
     const placeBtn = document.getElementById('place-btn');
     if (lockBtn) {
@@ -1810,102 +1773,14 @@
   }
 })();
 
-async function collectPhoneSpecs() {
-  const specs = {
-    timestamp: new Date().toISOString(),
-    userAgent: navigator.userAgent,
-    platform: navigator.platform || 'unknown',
-    deviceModel: 'unknown (manual input needed on iOS)',
-    osVersion: 'unknown',
-    browser: 'unknown',
-    cpuCores: navigator.hardwareConcurrency || 'unknown',
-    approxRamGB: navigator.deviceMemory || 'unsupported',
-    screenCss: window.screen.width + 'x' + window.screen.height,
-    viewportCss: window.innerWidth + 'x' + window.innerHeight,
-    pixelRatio: window.devicePixelRatio || 1,
-    gpuVendor: 'unknown',
-    gpuRenderer: 'unknown',
-    cameraActive: 'inactive',
-    cameraFocusModes: 'unknown',
-    networkType: 'unsupported',
-    webxrArSupported: (typeof arSupported !== 'undefined') ? arSupported : 'unknown'
-  };
-
-  // 1. High-entropy phone model & OS version (Chrome Android / Samsung Internet)
-  if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function') {
-    try {
-      const ua = await navigator.userAgentData.getHighEntropyValues([
-        'model', 'platform', 'platformVersion', 'fullVersionList'
-      ]);
-      if (ua.model) specs.deviceModel = ua.model;
-      if (ua.platform) specs.platform = ua.platform;
-      if (ua.platformVersion) specs.osVersion = ua.platformVersion;
-      if (Array.isArray(ua.fullVersionList) && ua.fullVersionList.length) {
-        specs.browser = ua.fullVersionList.map(b => b.brand + ' ' + b.version).join(' | ');
-      }
-    } catch (e) {}
-  }
-
-  // 2. GPU info via WebGL
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
-    if (gl) {
-      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      if (dbg) {
-        specs.gpuVendor = gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || 'masked';
-        specs.gpuRenderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || 'masked';
-      }
-    }
-  } catch (e) {}
-
-  // 3. Active camera stream settings (available while scanner is open)
-  try {
-    const vid = document.getElementById('camera-feed');
-    if (vid && vid.srcObject) {
-      const track = vid.srcObject.getVideoTracks()[0];
-      if (track) {
-        const s = track.getSettings ? track.getSettings() : {};
-        specs.cameraActive = (s.width || '?') + 'x' + (s.height || '?') + ' @ ' + (s.frameRate ? Math.round(s.frameRate) + 'fps' : '?');
-        if (track.getCapabilities) {
-          const cap = track.getCapabilities();
-          if (cap.focusMode) specs.cameraFocusModes = cap.focusMode.join(', ');
-        }
-      }
-    }
-  } catch (e) {}
-
-  // 4. Network info (Chrome Android)
-  if (navigator.connection) {
-    specs.networkType = (navigator.connection.effectiveType || '?') +
-      (navigator.connection.downlink ? ' (' + navigator.connection.downlink + ' Mbps, ' + navigator.connection.rtt + 'ms RTT)' : '');
-  }
-
-  console.table(specs);
-  return specs;
-}
-
-async function exportThesisTestReport(manualPhoneLabel) {
-  const specs = await collectPhoneSpecs();
-  if (manualPhoneLabel) specs.manualPhoneLabel = manualPhoneLabel;
-  const ocr = (window.OCR_METRICS && typeof window.OCR_METRICS.report === 'function')
-    ? window.OCR_METRICS.report()
-    : null;
-  const payload = { specs, ocr };
-  const json = JSON.stringify(payload, null, 2);
-  console.log(json);
-  return payload;
-}
-
-window.collectPhoneSpecs = collectPhoneSpecs;
-window.exportThesisTestReport = exportThesisTestReport;
-
 /* ============================================================================
    MindAR Thesis Telemetry Collector (Device Specs + FPS + Camera + OCR)
-   Paste below the closing })(); of atom3d.js
    ============================================================================ */
 (function () {
   'use strict';
+
+  let savedHud = false;
+  try { savedHud = localStorage.getItem('mindarPerfHud') === '1'; } catch (e) {}
 
   const perf = {
     fpsSamples: [],
@@ -1914,7 +1789,7 @@ window.exportThesisTestReport = exportThesisTestReport;
     longFramesOver50ms: 0,
     totalFrames: 0,
     lastCamera: { active: 'not opened yet', focusModes: 'unknown' },
-    hudVisible: localStorage.getItem('mindarPerfHud') === '1'
+    hudVisible: savedHud
   };
 
   function isId() {
@@ -1947,7 +1822,6 @@ window.exportThesisTestReport = exportThesisTestReport;
     function step(now) {
       const dt = now - lastFrame;
       lastFrame = now;
-      // Ignore tab-switch pauses over 1000 ms
       if (dt < 1000) {
         perf.totalFrames++;
         if (dt > windowMaxMs) windowMaxMs = dt;
@@ -1964,7 +1838,6 @@ window.exportThesisTestReport = exportThesisTestReport;
           if (perf.fpsSamples.length > 600) perf.fpsSamples.shift();
         }
 
-        // Cache active camera settings whenever scanner video is running
         const vid = document.getElementById('camera-feed');
         if (vid && vid.srcObject) {
           const track = vid.srcObject.getVideoTracks && vid.srcObject.getVideoTracks()[0];
@@ -2118,7 +1991,6 @@ window.exportThesisTestReport = exportThesisTestReport;
     `;
     document.head.appendChild(st);
 
-    // Add rows inside #settings-screen right above Data section
     const dataSec = document.getElementById('set-sec-data');
     if (dataSec && dataSec.parentNode) {
       const secLbl = document.createElement('div');
@@ -2247,6 +2119,11 @@ window.exportThesisTestReport = exportThesisTestReport;
   }
 
   window.collectPhoneSpecs = collectDeviceAndPerfReport;
+  window.exportThesisTestReport = async function (manualPhoneLabel, lightingCond) {
+    const payload = await collectDeviceAndPerfReport(manualPhoneLabel, lightingCond);
+    console.log(JSON.stringify(payload, null, 2));
+    return payload;
+  };
 
   function bootCollector() {
     startPerfLoop();
